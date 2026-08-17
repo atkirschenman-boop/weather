@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <title>Sioux Falls, SD Weather</title>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: Arial, Helvetica, sans-serif;
+      background: transparent;
+      color: #222;
+    }
+
+    .weather-container {
+      width: 100%;
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 10px;
+    }
+
+    .weather-title {
+      text-align: center;
+      font-size: 24px;
+      font-weight: 600;
+      margin-bottom: 15px;
+    }
+
+    .forecast {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 8px;
+    }
+
+    .day {
+      border: 1px solid #d5d5d5;
+      border-radius: 8px;
+      padding: 12px 6px;
+      text-align: center;
+      background: rgba(255, 255, 255, 0.95);
+      min-width: 0;
+    }
+
+    .day-name {
+      font-size: 15px;
+      font-weight: bold;
+      margin-bottom: 8px;
+    }
+
+    .weather-icon {
+      font-size: 34px;
+      line-height: 40px;
+      margin-bottom: 6px;
+    }
+
+    .condition {
+      font-size: 12px;
+      min-height: 30px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 8px;
+    }
+
+    .high-low {
+      font-size: 16px;
+      font-weight: bold;
+      margin-bottom: 6px;
+    }
+
+    .low {
+      font-weight: normal;
+      color: #666;
+    }
+
+    .rain {
+      font-size: 12px;
+      color: #555;
+    }
+
+    .loading,
+    .error {
+      text-align: center;
+      padding: 25px;
+      font-size: 15px;
+    }
+
+    .error {
+      color: #b00020;
+    }
+
+    .source {
+      text-align: center;
+      font-size: 11px;
+      color: #777;
+      margin-top: 10px;
+    }
+
+    .source a {
+      color: inherit;
+    }
+
+    @media (max-width: 800px) {
+      .forecast {
+        grid-template-columns: repeat(4, 1fr);
+      }
+    }
+
+    @media (max-width: 500px) {
+      .forecast {
+        grid-template-columns: repeat(2, 1fr);
+      }
+
+      .weather-title {
+        font-size: 20px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+<div class="weather-container">
+
+  <div class="weather-title">
+    Sioux Falls, SD — 7 Day Forecast
+  </div>
+
+  <div id="forecast" class="forecast">
+    <div class="loading">Loading forecast...</div>
+  </div>
+
+  <div class="source">
+    Forecast data provided by
+    <a href="https://www.weather.gov/" target="_blank">
+      NOAA / National Weather Service
+    </a>
+  </div>
+
+</div>
+
+<script>
+
+  // Sioux Falls, South Dakota
+  const latitude = 43.5446;
+  const longitude = -96.7311;
+
+  async function getForecast() {
+
+    const forecastContainer = document.getElementById("forecast");
+
+    try {
+
+      /*
+       * First request:
+       * Ask the National Weather Service which
+       * forecast grid contains this location.
+       */
+
+      const pointsResponse = await fetch(
+        `https://api.weather.gov/points/${latitude},${longitude}`,
+        {
+          headers: {
+            "Accept": "application/geo+json"
+          }
+        }
+      );
+
+      if (!pointsResponse.ok) {
+        throw new Error("Unable to contact the National Weather Service.");
+      }
+
+      const pointsData = await pointsResponse.json();
+
+      /*
+       * Get the official NWS forecast URL
+       * for this location.
+       */
+
+      const forecastUrl =
+        pointsData.properties.forecast;
+
+      /*
+       * Second request:
+       * Retrieve the actual forecast.
+       */
+
+      const forecastResponse = await fetch(
+        forecastUrl,
+        {
+          headers: {
+            "Accept": "application/geo+json"
+          }
+        }
+      );
+
+      if (!forecastResponse.ok) {
+        throw new Error("Unable to retrieve the forecast.");
+      }
+
+      const forecastData = await forecastResponse.json();
+
+      const periods =
+        forecastData.properties.periods;
+
+      /*
+       * NWS returns both daytime and nighttime
+       * periods. We combine those into seven
+       * complete days.
+       */
+
+      const days = [];
+
+      for (let i = 0; i < periods.length; i++) {
+
+        const period = periods[i];
+
+        if (days.length >= 7) {
+          break;
+        }
+
+        if (period.isDaytime) {
+
+          const nightPeriod = periods[i + 1];
+
+          days.push({
+            day: period.name,
+            daytime: period,
+            nighttime:
+              nightPeriod && !nightPeriod.isDaytime
+                ? nightPeriod
+                : null
+          });
+        }
+      }
+
+      displayForecast(days);
+
+    } catch (error) {
+
+      console.error(error);
+
+      forecastContainer.innerHTML = `
+        <div class="error">
+          Unable to load the NOAA forecast.
+          <br><br>
+          Please try again later.
+        </div>
+      `;
+    }
+  }
+
+
+  function displayForecast(days) {
+
+    const forecastContainer =
+      document.getElementById("forecast");
+
+    forecastContainer.innerHTML = "";
+
+    days.forEach(day => {
+
+      const daytime = day.daytime;
+      const nighttime = day.nighttime;
+
+      const high =
+        daytime.temperature;
+
+      const low =
+        nighttime
+          ? nighttime.temperature
+          : "—";
+
+      const precipitation =
+        daytime.probabilityOfPrecipitation &&
+        daytime.probabilityOfPrecipitation.value !== null
+          ? daytime.probabilityOfPrecipitation.value + "%"
+          : "—";
+
+      const icon =
+        getWeatherIcon(daytime.shortForecast);
+
+      const dayCard =
+        document.createElement("div");
+
+      dayCard.className = "day";
+
+      dayCard.innerHTML = `
+        <div class="day-name">
+          ${formatDayName(day.day)}
+        </div>
+
+        <div class="weather-icon">
+          ${icon}
+        </div>
+
+        <div class="condition">
+          ${daytime.shortForecast}
+        </div>
+
+        <div class="high-low">
+          ${high}°
+          <span class="low">
+            / ${low}°
+          </span>
+        </div>
+
+        <div class="rain">
+          Rain: ${precipitation}
+        </div>
+      `;
+
+      forecastContainer.appendChild(dayCard);
+
+    });
+  }
+
+
+  function formatDayName(name) {
+
+    if (name === "Tonight") {
+      return "Tonight";
+    }
+
+    return name.replace(" Night", "");
+  }
+
+
+  /*
+   * Convert the NWS text forecast into
+   * simple weather icons.
+   */
+
+  function getWeatherIcon(description) {
+
+    const text =
+      description.toLowerCase();
+
+    if (
+      text.includes("thunderstorm")
+    ) {
+      return "⛈️";
+    }
+
+    if (
+      text.includes("snow") ||
+      text.includes("blizzard") ||
+      text.includes("flurr")
+    ) {
+      return "❄️";
+    }
+
+    if (
+      text.includes("rain") ||
+      text.includes("showers")
+    ) {
+      return "🌧️";
+    }
+
+    if (
+      text.includes("fog") ||
+      text.includes("haze")
+    ) {
+      return "🌫️";
+    }
+
+    if (
+      text.includes("cloudy") &&
+      text.includes("partly")
+    ) {
+      return "⛅";
+    }
+
+    if (
+      text.includes("mostly cloudy")
+    ) {
+      return "🌥️";
+    }
+
+    if (
+      text.includes("cloudy")
+    ) {
+      return "☁️";
+    }
+
+    if (
+      text.includes("partly sunny") ||
+      text.includes("partly cloudy")
+    ) {
+      return "⛅";
+    }
+
+    if (
+      text.includes("mostly sunny")
+    ) {
+      return "🌤️";
+    }
+
+    if (
+      text.includes("sunny") ||
+      text.includes("clear")
+    ) {
+      return "☀️";
+    }
+
+    return "🌤️";
+  }
+
+
+  // Start the weather request.
+  getForecast();
+
+</script>
+
+</body>
+</html>
